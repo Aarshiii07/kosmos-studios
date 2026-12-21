@@ -1,6 +1,6 @@
 # Kosmos Studios
 
-[Open Kosmos Studios in your browser](https://kosmos-studios.nearbybough32.chatgpt.site)
+[Open Kosmos Studios in your browser](https://ascii.kosmos-studios.workers.dev)
 
 Turn video into animated ASCII art in a modern browser. Preview changes in your browser, adjust the character set and effects, then render a selected range with native FFmpeg. Your video stays on your device. Personal footage, exports and installed dependencies are excluded.
 
