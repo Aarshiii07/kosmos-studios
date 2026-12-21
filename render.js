@@ -1,5 +1,8 @@
-export function renderer(canvas){
- const ctx=canvas.getContext('2d'),grid=new OffscreenCanvas(1,1),g=grid.getContext('2d',{willReadFrequently:true}),layer=new OffscreenCanvas(1,1),c=layer.getContext('2d')
+export function renderer(canvas,software=false){
+ const surface=()=>software?document.createElement('canvas'):new OffscreenCanvas(1,1)
+ const ctx=canvas.getContext('2d',{willReadFrequently:software})
+ const grid=surface(),g=grid.getContext('2d',{willReadFrequently:true})
+ const layer=surface(),c=layer.getContext('2d',{willReadFrequently:software})
  let last=-1
  return function(src,w,h,t,s,mode='ASCII'){
  const scale=Math.min(w,h)/720,dx=Math.max(3,1000/s.Density+s.Horizontal)*scale,dy=Math.max(4,1550/s.Density+s.Vertical)*scale
@@ -11,7 +14,7 @@ export function renderer(canvas){
  const p=g.getImageData(0,0,W,H).data,L=new Float32Array(W*H)
  for(let i=0;i<L.length;i++)L[i]=(p[i*4]*.213+p[i*4+1]*.715+p[i*4+2]*.072)/255
  c.clearRect(0,0,w,h)
- c.font='bold '+s.Size*scale+'px Menlo,monospace';c.textBaseline='middle';c.textAlign='center'
+ c.font='bold '+s.Size*scale+'px Menlo,Consolas,monospace';c.textBaseline='middle';c.textAlign='center'
  let seed=1+Math.floor(t*24),rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)
  const chars=Array.from(s.chars||' '),exp=2**s.Exposure
  for(let y=0;y<H;y++){
@@ -46,6 +49,107 @@ export function renderer(canvas){
  if(mode==='Split'){ctx.globalAlpha=1;ctx.beginPath();ctx.rect(0,0,w/2,h);ctx.clip();ctx.drawImage(src,0,0,w,h)}
  ctx.restore()
  }
+}
+// Preview owns its scheduler and buffers. Offline exports keep their own renderer.
+export function createPreview(video,target,options){
+ const box=target.parentElement
+ const frame=document.createElement('canvas')
+ const paint=renderer(frame,true)
+ const display=target.getContext('2d',{willReadFrequently:true})
+ const still=new Image()
+ still.alt='Paused video preview'
+ still.hidden=true
+ box.append(still)
+ let pending=0,decoder=0,version=0,last=-1,mediaTime=null
+ const supported=typeof video.requestVideoFrameCallback==='function'
+ function invalidate(){
+  version++
+  if(!pending&&!document.hidden)pending=requestAnimationFrame(present)
+ }
+ function stop(){
+  if(decoder)video.cancelVideoFrameCallback(decoder)
+  decoder=0
+  mediaTime=null
+  invalidate()
+ }
+ function follow(){
+  if(video.paused||document.hidden||video.ended||decoder)return
+  if(!supported){invalidate();return}
+  decoder=video.requestVideoFrameCallback((_,info)=>{
+   decoder=0
+   mediaTime=info.mediaTime
+   invalidate()
+   follow()
+  })
+ }
+ function snapshot(token){
+  // Decode before swapping. Never replace a newer frame with a late PNG.
+  frame.toBlob(async blob=>{
+   if(!blob||token!==version||!video.paused)return
+   const url=URL.createObjectURL(blob)
+   try{
+    const ready=new Image()
+    ready.src=url
+    await ready.decode()
+    if(token!==version||!video.paused)return
+    const old=still.src
+    still.src=url
+    still.hidden=false
+    target.style.visibility='hidden'
+    if(old)URL.revokeObjectURL(old)
+   }catch{/* The complete canvas remains available. */}
+   finally{if(still.src!==url)URL.revokeObjectURL(url)}
+  })
+ }
+ function present(){
+  pending=0
+  if(document.hidden||video.readyState<2||video.seeking||!box.clientWidth||!box.clientHeight)return
+  const {settings,zoom,mode,update}=options()
+  const r=video.videoWidth/video.videoHeight
+  if(!r)return
+  const time=mediaTime??video.currentTime
+  mediaTime=null
+  const width=Math.max(1,Math.floor(Math.min(box.offsetWidth,box.offsetHeight*r)*zoom))
+  const height=Math.max(1,Math.floor(width/r))
+  const w=Math.max(1,Math.round(Math.min(width*devicePixelRatio,1280*Math.min(1,r))))
+  const h=Math.max(1,Math.round(w/r))
+  paint(video,w,h,time,settings,mode)
+  const pixels=frame.getContext('2d').getImageData(0,0,w,h)
+  if(target.width!==w)target.width=w
+  if(target.height!==h)target.height=h
+  display.putImageData(pixels,0,0)
+  box.classList.toggle('zoomed',zoom>1)
+  for(const el of [target,still]){
+   if(el.style.width!==width+'px')el.style.width=width+'px'
+   if(el.style.height!==height+'px')el.style.height=height+'px'
+  }
+  target.style.visibility='visible'
+  still.hidden=true
+  last=time
+  update(time,w,h)
+  if(video.paused)snapshot(version)
+  if(!supported&&!video.paused)poll()
+ }
+ let polling=false
+ function poll(){
+  if(polling)return
+  polling=true
+  requestAnimationFrame(()=>{
+   polling=false
+   if(video.paused||document.hidden)return
+   if(video.currentTime!==last)invalidate()
+   else poll()
+  })
+ }
+ new ResizeObserver(invalidate).observe(box)
+ for(const event of ['loadeddata','seeked','playing','resize']){
+  video.addEventListener(event,()=>{invalidate();follow()})
+ }
+ for(const event of ['pause','emptied','seeking','ended'])video.addEventListener(event,stop)
+ document.addEventListener('visibilitychange',()=>{stop();follow()})
+ target.addEventListener('contextrestored',invalidate)
+ window.addEventListener('resize',invalidate)
+ return invalidate
 }
 export async function post(key,path,body){
  const r=await fetch('/'+path,{method:'POST',headers:{'X-Studio':key},body})

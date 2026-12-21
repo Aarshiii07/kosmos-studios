@@ -1,9 +1,18 @@
-import {renderer} from './render.js'
-const $=id=>document.getElementById(id),q=x=>document.querySelector(x),click=(id,f)=>$(id).onclick=f,v=document.createElement('video'),canvas=q('canvas'),draw=previewRenderer(canvas),dialog=q('dialog'),key=crypto.randomUUID().replaceAll('-','')
+import {createPreview,renderer} from './render.js'
+const $=id=>document.getElementById(id),q=x=>document.querySelector(x),click=(id,f)=>$(id).onclick=f,v=document.createElement('video'),canvas=q('canvas'),dialog=q('dialog'),key=crypto.randomUUID().replaceAll('-','')
 const sets={Classic:' .:-=+*#%@',Detailed:" .'`^\",:;Il!i><~+_-?][}{1)(|\\/tfjrxnuvczXYUJCLQ0OZmwqpdbkhao*#MW&8%B@$",Binary:'01',Matrix:'0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ',Minimal:' .+*#'}
 const groups={Typography:{Density:[40,300,166,1],Size:[4,32,10,.5],Horizontal:[-4,12],Vertical:[-5,16]},Image:{Brightness:[-1,1],Contrast:[0,3,1],Exposure:[-3,3],Gamma:[.1,3,1],Saturation:[0,3,1],Sharpness:[0,2],Edges:[0,3]},Composite:{Glow:[],Noise:[],Trails:[0,.95],Opacity:[0,1,1],Blend:[],Speed:[.25,3,1,.05]},Effects:{Random:[],Glitch:[],Rain:[],Displacement:[],RGB:[],Scanlines:[],Flicker:[],Negative:[],Cycle:[],Depth:[]}}
 const base={ink:'#ffffff',paper:'#000000',chars:sets.Classic,color:false},past=[],future=[]
-let s={},fps=24,source,dirty=true,busy=false,worker,lastTime=-1
+let s={},fps=24,source,busy=false,worker,loadId=0
+const invalidate=createPreview(v,canvas,()=>({
+ settings:s,zoom:Number($('zoom').value),mode:$('view').value,
+ update(time,w,h){
+  const quality='Preview '+w+' × '+h
+  if($('quality').textContent!==quality)$('quality').textContent=quality
+  $('time').value=stamp(time)+' / '+stamp(v.duration).slice(0,8)
+  $('seek').value=time
+ }
+}))
 $('controls').innerHTML='<label><input type=checkbox id=color> Original colours</label>'
 for(const [group,params] of Object.entries(groups)){
  const box=$(group==='Effects'?'effects':'controls')
@@ -37,7 +46,7 @@ function refresh(){
  }}
  for(const b of $('list').children)b.classList.toggle('active',Object.keys(base).every(k=>s[k]===b.settings[k]))
  $('set').value=Object.keys(sets).find(k=>sets[k]===s.chars)||'Custom'
- v.playbackRate=s.Speed;localStorage.settings=JSON.stringify(s);dirty=true
+ v.playbackRate=s.Speed;localStorage.settings=JSON.stringify(s);invalidate()
 }
 function remember(){past.push(s);if(past.length>100)past.shift();future.length=0}
 function change(p){remember();s={...s,...p};refresh()}
@@ -72,10 +81,31 @@ function metadata(){
 }
 async function load(file,t=0){
  if(busy||worker)return
- source=file;v.pause();URL.revokeObjectURL(v.src)
+ const id=++loadId
+ // A blob keeps seeking reliable on hosts without byte-range support.
+ let media=file
+ if(!media){
+  try{
+   const response=await fetch('./demo.mp4')
+   if(!response.ok)throw Error()
+   media=await response.blob()
+  }catch{
+   if(id===loadId)$('meta').textContent='Demo unavailable · Import a video'
+   return
+  }
+ }
+ if(id!==loadId)return
+ const previous=v.src
+ source=file;v.pause()
  $('file').textContent=file?.name||'Orbit · Demo'
- v.onloadedmetadata=()=>{metadata();fullRange();v.currentTime=t;dirty=true}
- v.src=URL.createObjectURL(file||await (await fetch('./demo.mp4')).blob())
+ v.onloadedmetadata=()=>{
+  if(id!==loadId)return
+  metadata();fullRange()
+  if(t>0)v.currentTime=t
+  invalidate()
+ }
+ v.src=URL.createObjectURL(media)
+ if(previous.startsWith('blob:'))URL.revokeObjectURL(previous)
  fps=file?0:24
 
 }
@@ -99,52 +129,8 @@ window.onkeydown=e=>{
  const id=(e.metaKey||e.ctrlKey)&&e.key==='z'?(e.shiftKey?'redo':'undo'):({' ':'play',ArrowLeft:'back',ArrowRight:'next',f:'full',m:'mute'})[e.key]
  if(id){e.preventDefault();$(id).click()}
 }
-new ResizeObserver(()=>dirty=true).observe(q('section'))
-$('view').onchange=$('zoom').onchange=v.onseeked=v.onloadeddata=()=>dirty=true
-// Composite offscreen before replacing the visible frame in a single copy.
-function previewRenderer(target){
- const frame=new OffscreenCanvas(1,1),paint=renderer(frame)
- const display=target.getContext('2d',{willReadFrequently:true})
- return (w,h,time)=>{
-  paint(v,w,h,time,s,$('view').value)
-  if(target.width!==w)target.width=w
-  if(target.height!==h)target.height=h
-  display.globalCompositeOperation='copy'
-  display.drawImage(frame,0,0)
- }
-}
-const box=q('section'),syncFrames=typeof v.requestVideoFrameCallback==='function'
-let frameTime=null
-function decoded(_,info){
- frameTime=info.mediaTime
- v.requestVideoFrameCallback(decoded)
-}
-if(syncFrames)v.requestVideoFrameCallback(decoded)
-function tick(){
- requestAnimationFrame(tick)
- if(v.readyState<2||v.seeking||!box.clientWidth||!box.clientHeight)return
- if(!dirty&&(syncFrames?frameTime===null:lastTime===v.currentTime))return
- const time=frameTime??v.currentTime
- frameTime=null
- const zoom=Number($('zoom').value),r=v.videoWidth/v.videoHeight
- if(!r)return
- // Keep fractional Windows scaling from toggling scrollbars in Fit mode.
- const overflow=zoom===1?'hidden':'auto'
- if(box.style.overflow!==overflow)box.style.overflow=overflow
- const width=Math.max(1,Math.floor(Math.min(box.clientWidth,box.clientHeight*r)*zoom))
- const height=Math.max(1,Math.floor(width/r))
- const w=Math.max(1,Math.round(Math.min(width*devicePixelRatio,1280*Math.min(1,r))))
- const h=Math.max(1,Math.round(w/r))
- draw(w,h,time)
- dirty=false;lastTime=time
- if(canvas.style.width!==width+'px')canvas.style.width=width+'px'
- if(canvas.style.height!==height+'px')canvas.style.height=height+'px'
- const quality='Preview '+w+' × '+h
- if($('quality').textContent!==quality)$('quality').textContent=quality
- $('time').value=stamp(time)+' / '+stamp(v.duration).slice(0,8)
- $('seek').value=time
-}
-load();tick()
+$('view').onchange=$('zoom').onchange=invalidate
+load()
 $('res').onchange=()=>{
  const r=$('res').value,k=Number(r)/Math.min(v.videoWidth,v.videoHeight)||1
  for(const [id,d] of [['w',v.videoWidth],['h',v.videoHeight]]){$(id).disabled=r!=='Custom';$(id).value=Math.round(d*k/2)*2}
@@ -202,6 +188,7 @@ click('start',async()=>{
  if($('audio').checked){
   if(!audioCtx){audioCtx=new AudioContext();audioNode=audioCtx.createMediaElementSource(v);audioNode.connect(audioCtx.destination)}
   await audioCtx.resume()
+  if(done)return
   const mix=audioCtx.createMediaStreamDestination()
   audioNode.disconnect();audioNode.connect(mix);v.muted=false;v.volume=1
   stream.addTrack(mix.stream.getAudioTracks()[0])
