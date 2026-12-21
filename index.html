@@ -1,0 +1,25 @@
+<!doctype html><meta charset=utf-8><meta name="viewport" content="width=device-width,initial-scale=1"><title>Kosmos Studios</title><link rel=stylesheet href=style.css>
+<header><strong>Kosmos <span>Studios</span></strong><input id=name value="Untitled project"><i></i><button id=undo title=Undo>↶</button><button id=redo title=Redo>↷</button><button id=import>＋ Import video</button><button id=open>Open</button><button id=save>Save</button><button class=green id=export>↑ Export</button></header>
+<aside><h3>Presets <i></i><button id=add title="Save custom preset">＋</button></h3><div id=list></div>
+<h3>Character set</h3><select id=set></select><textarea id=chars spellcheck=false></textarea>
+<div class=row><button id=load>Load preset</button><button id=download>Save preset</button></div>
+<h3>Effects</h3><div id=effects></div></aside>
+<main><nav><small id=file>Orbit · Demo</small><i></i><select id=view><option>ASCII</option><option>Original</option><option>Split</option></select><select id=zoom><option value=1>Fit</option><option>1.5</option><option>2</option><option>4</option></select><button id=full title=Fullscreen>⛶</button></nav>
+<section><canvas></canvas></section>
+<nav><small id=meta></small><i></i><small id=quality></small></nav>
+<footer><div class=row><output id=time></output><i></i><button id=loop title=Loop>↻</button><button id=back title="Previous frame">◀│</button><button id=play>▶</button><button id=next title="Next frame">│▶</button><i></i><button id=mute>Mute</button><input type=range id=volume max=1 step=.01 value=.6></div>
+<div id=ruler></div><input type=range id=seek min=0 step=.001 value=0></footer></main>
+<aside><h3>Inspector<i></i><button id=reset>Reset all</button></h3><div class=row>Ink <input type=color id=ink><i></i>Paper <input type=color id=paper></div><div id=controls></div></aside>
+<dialog><h3>Export artwork</h3>
+Format<select id=format><option value=mp4>MP4 · H.264</option><option value=webm>WebM · VP9</option><option value=gif>GIF</option><option value=png>PNG sequence</option><option value=still>Current frame · PNG</option></select>
+Resolution<select id=res><option>Original</option><option>720</option><option>1080</option><option>1440</option><option value=2160>4K UHD</option><option>Custom</option></select>
+<div class=row><input id=w type=number> × <input id=h type=number></div>
+<div id=movie>
+<div class=row><b>Render range</b><i></i><button id=whole>Full clip</button></div>
+<div class="row trim"><label>Start · seconds<input type=number min=0 step=.001 id=cutIn></label>
+<label>End · seconds<input type=number min=0 step=.001 id=cutOut></label></div>
+<div class="row trim"><button id=markIn>Start at playhead</button><button id=markOut>End at playhead</button></div>
+<p><output id=length></output></p>
+FPS <select id=fps><option>Original</option><option>24</option><option>25</option><option>30</option><option>60</option></select>Mbps <input id=rate type=number value=16><label><input id=audio type=checkbox checked> Preserve audio</label></div>
+<progress value=0 max=1></progress><p id=status></p><div class=row><button id=cancel>Close</button><i></i><button id=start class=green>Render</button></div></dialog>
+<script type=module src=app.js></script>

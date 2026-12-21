@@ -1,0 +1,15 @@
+.DS_Store
+/vendor/
+/Exports/
+__pycache__/
+*.py[cod]
+.venv/
+.env*
+*.[mM][pP]4
+*.[mM][oO][vV]
+*.[wW][eE][bB][mM]
+*.mkv
+*.avi
+*.gif
+!/demo.mp4
+/dist/
