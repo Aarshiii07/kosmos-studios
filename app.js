@@ -1,5 +1,5 @@
 import {renderer,post} from './render.js'
-const $=id=>document.getElementById(id),q=x=>document.querySelector(x),click=(id,f)=>$(id).onclick=f,v=document.createElement('video'),canvas=q('canvas'),draw=renderer(canvas),dialog=q('dialog'),key=crypto.randomUUID().replaceAll('-','')
+const $=id=>document.getElementById(id),q=x=>document.querySelector(x),click=(id,f)=>$(id).onclick=f,v=document.createElement('video'),canvas=q('canvas'),draw=previewRenderer(canvas),dialog=q('dialog'),key=crypto.randomUUID().replaceAll('-','')
 const sets={Classic:' .:-=+*#%@',Detailed:" .'`^\",:;Il!i><~+_-?][}{1)(|\\/tfjrxnuvczXYUJCLQ0OZmwqpdbkhao*#MW&8%B@$",Binary:'01',Matrix:'0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ',Minimal:' .+*#'}
 const groups={Typography:{Density:[40,300,166,1],Size:[4,32,10,.5],Horizontal:[-4,12],Vertical:[-5,16]},Image:{Brightness:[-1,1],Contrast:[0,3,1],Exposure:[-3,3],Gamma:[.1,3,1],Saturation:[0,3,1],Sharpness:[0,2],Edges:[0,3]},Composite:{Glow:[],Noise:[],Trails:[0,.95],Opacity:[0,1,1],Blend:[],Speed:[.25,3,1,.05]},Effects:{Random:[],Glitch:[],Rain:[],Displacement:[],RGB:[],Scanlines:[],Flicker:[],Negative:[],Cycle:[],Depth:[]}}
 const base={ink:'#ffffff',paper:'#000000',chars:sets.Classic,color:false},past=[],future=[]
@@ -105,16 +105,48 @@ window.onkeydown=e=>{
 }
 new ResizeObserver(()=>dirty=true).observe(q('section'))
 $('view').onchange=$('zoom').onchange=v.onseeked=v.onloadeddata=()=>dirty=true
+// Composite offscreen before replacing the visible frame in a single copy.
+function previewRenderer(target){
+ const frame=new OffscreenCanvas(1,1),paint=renderer(frame)
+ const display=target.getContext('2d',{willReadFrequently:true})
+ return (w,h,time)=>{
+  paint(v,w,h,time,s,$('view').value)
+  if(target.width!==w)target.width=w
+  if(target.height!==h)target.height=h
+  display.globalCompositeOperation='copy'
+  display.drawImage(frame,0,0)
+ }
+}
+const box=q('section'),syncFrames=typeof v.requestVideoFrameCallback==='function'
+let frameTime=null
+function decoded(_,info){
+ frameTime=info.mediaTime
+ v.requestVideoFrameCallback(decoded)
+}
+if(syncFrames)v.requestVideoFrameCallback(decoded)
 function tick(){
  requestAnimationFrame(tick)
- if(v.readyState<2||v.seeking||(!dirty&&lastTime===v.currentTime))return
- dirty=false;lastTime=v.currentTime
- const box=q('section'),r=v.videoWidth/v.videoHeight,width=Math.min(box.clientWidth,box.clientHeight*r)*$('zoom').value,w=Math.round(Math.min(width*devicePixelRatio, (v.paused?2160:1280)*Math.min(1,r))),h=Math.round(w/r)
- canvas.style.width=width+'px';canvas.style.height=width/r+'px'
- draw(v,w,h,lastTime,s,$('view').value)
- $('quality').textContent='Preview '+w+' × '+h
- $('time').value=stamp(lastTime)+' / '+stamp(v.duration).slice(0,8)
- $('seek').value=lastTime
+ if(v.readyState<2||v.seeking||!box.clientWidth||!box.clientHeight)return
+ if(!dirty&&(syncFrames?frameTime===null:lastTime===v.currentTime))return
+ const time=frameTime??v.currentTime
+ frameTime=null
+ const zoom=Number($('zoom').value),r=v.videoWidth/v.videoHeight
+ if(!r)return
+ // Keep fractional Windows scaling from toggling scrollbars in Fit mode.
+ const overflow=zoom===1?'hidden':'auto'
+ if(box.style.overflow!==overflow)box.style.overflow=overflow
+ const width=Math.max(1,Math.floor(Math.min(box.clientWidth,box.clientHeight*r)*zoom))
+ const height=Math.max(1,Math.floor(width/r))
+ const w=Math.max(1,Math.round(Math.min(width*devicePixelRatio,1280*Math.min(1,r))))
+ const h=Math.max(1,Math.round(w/r))
+ draw(w,h,time)
+ dirty=false;lastTime=time
+ if(canvas.style.width!==width+'px')canvas.style.width=width+'px'
+ if(canvas.style.height!==height+'px')canvas.style.height=height+'px'
+ const quality='Preview '+w+' × '+h
+ if($('quality').textContent!==quality)$('quality').textContent=quality
+ $('time').value=stamp(time)+' / '+stamp(v.duration).slice(0,8)
+ $('seek').value=time
 }
 load();tick()
 $('res').onchange=()=>{
